@@ -10,6 +10,156 @@ jobs:
         with: { gradle-version: '8.7' }
       - name: Files
         run: |
+          mkdir -p app/src/main/java/my/glassicons
+          cat > app/src/main/java/my/glassicons/HomeActivity.java <<'END_OF_FILE'
+          package my.glassicons;
+          import android.app.Activity;
+          import android.content.*;
+          import android.content.pm.*;
+          import android.graphics.*;
+          import android.graphics.drawable.*;
+          import android.os.*;
+          import android.view.*;
+          import android.widget.*;
+          import java.io.*;
+          import java.util.List;
+
+          public class HomeActivity extends Activity {
+            private final int[] colors = {0xff2f8cff, 0xffff3b6b, 0xff34c759, 0xffff9f0a, 0xffaf52de, 0xff8e8e93};
+            private List<ResolveInfo> apps;
+            private BaseAdapter adapter;
+            private SharedPreferences prefs;
+            private String editing;
+
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              prefs = getSharedPreferences("p", 0);
+              if (b != null) editing = b.getString("editing");
+              LinearLayout root = new LinearLayout(this);
+              root.setOrientation(LinearLayout.VERTICAL);
+              root.setFitsSystemWindows(true);
+              LinearLayout bar = new LinearLayout(this);
+              button(bar, "Цвет", () -> change("color", colors.length));
+              button(bar, "Стиль", () -> change("style", 3));
+              root.addView(bar);
+              GridView grid = new GridView(this);
+              grid.setNumColumns(4);
+              grid.setVerticalSpacing(dp(18));
+              adapter = new BaseAdapter() {
+                public int getCount() { return apps.size(); }
+                public Object getItem(int i) { return apps.get(i); }
+                public long getItemId(int i) { return i; }
+                public View getView(int i, View old, ViewGroup parent) {
+                  TextView t = old != null ? (TextView) old : new TextView(HomeActivity.this);
+                  ResolveInfo r = apps.get(i);
+                  Drawable d = new BitmapDrawable(getResources(), glass(r));
+                  d.setBounds(0, 0, dp(60), dp(60));
+                  t.setCompoundDrawables(null, d, null, null);
+                  t.setText(r.loadLabel(getPackageManager()));
+                  t.setGravity(Gravity.CENTER_HORIZONTAL);
+                  t.setSingleLine();
+                  t.setTextSize(12);
+                  t.setTextColor(Color.WHITE);
+                  t.setShadowLayer(6, 0, 2, Color.BLACK);
+                  return t;
+                }
+              };
+              load();
+              grid.setAdapter(adapter);
+              grid.setOnItemClickListener((p, v, i, id) -> {
+                ActivityInfo a = apps.get(i).activityInfo;
+                startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                  .setClassName(a.packageName, a.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+              });
+              grid.setOnItemLongClickListener((p, v, i, id) -> {
+                editing = apps.get(i).activityInfo.packageName;
+                startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 2);
+                return true;
+              });
+              root.addView(grid);
+              setContentView(root);
+            }
+
+            private void load() {
+              Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+              apps = getPackageManager().queryIntentActivities(i, 0);
+              apps.sort(new ResolveInfo.DisplayNameComparator(getPackageManager()));
+            }
+
+            @Override protected void onResume() { super.onResume(); load(); adapter.notifyDataSetChanged(); }
+            @Override public void onBackPressed() {}
+            @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putString("editing", editing); }
+
+            private void button(LinearLayout bar, String text, Runnable run) {
+              Button b = new Button(this);
+              b.setText(text);
+              b.setOnClickListener(v -> run.run());
+              bar.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+            }
+
+            private void change(String key, int n) {
+              prefs.edit().putInt(key, (prefs.getInt(key, 0) + 1) % n).apply();
+              adapter.notifyDataSetChanged();
+            }
+
+            private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+            private Bitmap glass(ResolveInfo r) {
+              int color = colors[prefs.getInt("color", 0)], style = prefs.getInt("style", 0);
+              Bitmap out = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888);
+              Canvas c = new Canvas(out);
+              Path shape = new Path();
+              shape.addRoundRect(4, 4, 188, 188, 46, 46, Path.Direction.CW);
+              c.save();
+              c.clipPath(shape);
+              Bitmap own = BitmapFactory.decodeFile(new File(getFilesDir(), r.activityInfo.packageName).getPath());
+              if (own != null) {
+                int s = Math.min(own.getWidth(), own.getHeight()), x = (own.getWidth() - s) / 2, y = (own.getHeight() - s) / 2;
+                c.drawBitmap(own, new Rect(x, y, x + s, y + s), new Rect(0, 0, 192, 192), new Paint(Paint.FILTER_BITMAP_FLAG));
+              } else {
+                c.drawColor(style == 0 ? color : style == 1 ? 0xff1c1c1e : 0x55ffffff);
+                int tint = style == 1 ? color : Color.WHITE;
+                Drawable icon = r.loadIcon(getPackageManager()).mutate();
+                Drawable mono = null;
+                if (Build.VERSION.SDK_INT >= 33 && icon instanceof AdaptiveIconDrawable)
+                  mono = ((AdaptiveIconDrawable) icon).getMonochrome();
+                if (mono != null) {
+                  mono.mutate().setTint(tint);
+                  mono.setBounds(-37, -37, 229, 229);
+                  mono.draw(c);
+                } else {
+                  ColorMatrix m = new ColorMatrix();
+                  m.setSaturation(0);
+                  icon.setColorFilter(new ColorMatrixColorFilter(m));
+                  icon.setBounds(32, 32, 160, 160);
+                  icon.draw(c);
+                }
+              }
+              Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+              p.setShader(new LinearGradient(0, 0, 0, 192, 0x66ffffff, 0x11000000, Shader.TileMode.CLAMP));
+              c.drawRect(0, 0, 192, 192, p);
+              c.restore();
+              p.setStyle(Paint.Style.STROKE);
+              p.setStrokeWidth(3);
+              p.setShader(new LinearGradient(0, 0, 192, 192, new int[]{0xeeffffff, 0x18ffffff, 0xbbffffff}, null, Shader.TileMode.CLAMP));
+              c.drawPath(shape, p);
+              return out;
+            }
+
+            @Override protected void onActivityResult(int req, int res, Intent data) {
+              if (res != RESULT_OK || data == null || editing == null) return;
+              try (InputStream in = getContentResolver().openInputStream(data.getData());
+                   OutputStream o = new FileOutputStream(new File(getFilesDir(), editing))) {
+                BitmapFactory.Options opt = new BitmapFactory.Options();
+                opt.inSampleSize = 4;
+                BitmapFactory.decodeStream(in, null, opt).compress(Bitmap.CompressFormat.PNG, 100, o);
+              } catch (Exception e) {
+                Toast.makeText(this, "Не получилось открыть картинку", Toast.LENGTH_LONG).show();
+              }
+              adapter.notifyDataSetChanged();
+            }
+          }
+          END_OF_FILE
           mkdir -p .
           cat > settings.gradle <<'END_OF_FILE'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
@@ -37,6 +187,13 @@ jobs:
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN"/>
                   <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <activity android:name=".HomeActivity" android:exported="true" android:launchMode="singleTask" android:theme="@android:style/Theme.Wallpaper.NoTitleBar">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.HOME"/>
+                  <category android:name="android.intent.category.DEFAULT"/>
                 </intent-filter>
               </activity>
             </application>
@@ -193,10 +350,4 @@ jobs:
           $('pick').oninput=e=>{color=e.target.value;draw()};
           $('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{img=i;draw()};i.onerror=()=>$('msg').textContent='Не получилось открыть картинку, выбери другую.';i.src=URL.createObjectURL(f)};
           JSON.parse(Android.apps()).forEach(p=>$('app').add(new Option(p[0],p[1])));
-          $('save').onclick=()=>{const s=$('app').selectedOptions[0];Android.pin(s.value,s.text,c.toDataURL('image/png'))};
-          draw();
-          </script></body></html>
-          END_OF_FILE
-      - run: gradle :app:assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
-        with: { name: glass-icons-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+          $('save').onclick=()=>{co
