@@ -4,7 +4,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
@@ -151,8 +151,12 @@ jobs:
               try (InputStream in = getContentResolver().openInputStream(data.getData());
                    OutputStream o = new FileOutputStream(new File(getFilesDir(), editing))) {
                 BitmapFactory.Options opt = new BitmapFactory.Options();
-                opt.inSampleSize = 4;
-                BitmapFactory.decodeStream(in, null, opt).compress(Bitmap.CompressFormat.PNG, 100, o);
+                byte[] data2 = in.readAllBytes();
+                opt.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(data2, 0, data2.length, opt);
+                opt.inSampleSize = Math.max(1, Math.min(opt.outWidth, opt.outHeight) / 192);
+                opt.inJustDecodeBounds = false;
+                BitmapFactory.decodeByteArray(data2, 0, data2.length, opt).compress(Bitmap.CompressFormat.PNG, 100, o);
               } catch (Exception e) {
                 Toast.makeText(this, "Не получилось открыть картинку", Toast.LENGTH_LONG).show();
               }
@@ -348,6 +352,4 @@ jobs:
           group($('glyphs'),G.map(a=>a[0]),i=>{glyph=i;img=null});
           ['#2f8cff','#ff3b6b','#34c759','#ff9f0a','#af52de'].forEach(h=>{const b=document.createElement('button');b.style.cssText=`background:${h};flex:0 0 44px;min-width:44px;height:44px`;b.setAttribute('aria-label','Цвет '+h);b.onclick=()=>{color=$('pick').value=h;draw()};$('colors').append(b)});
           $('pick').oninput=e=>{color=e.target.value;draw()};
-          $('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{img=i;draw()};i.onerror=()=>$('msg').textContent='Не получилось открыть картинку, выбери другую.';i.src=URL.createObjectURL(f)};
-          JSON.parse(Android.apps()).forEach(p=>$('app').add(new Option(p[0],p[1])));
-          $('save').onclick=()=>{co
+          $('file').onchange=e=>{const f=e.target.files[0];if(!
